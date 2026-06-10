@@ -38,7 +38,31 @@ gmi() {
 
 # force delete branches that have been removed from remote
 gbclean() {
-    git fetch --prune
+    git fetch --prune || return $?
+
+    local -a branches to_delete
+    branches=("${(@f)$(git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads/ \
+        | awk '$2 == "[gone]" {print $1}')}")
+
+    if (( ! ${#branches[@]} )); then
+        echo "No local branches with gone upstreams."
+        return 0
+    fi
+
+    local current=$(git branch --show-current)
+    local b
+    for b in $branches; do
+        if [[ $b == "$current" ]]; then
+            echo "Skipping current branch: $b"
+            continue
+        fi
+        to_delete+=("$b")
+    done
+
+    if (( ! ${#to_delete[@]} )); then
+        return 0
+    fi
+
     # using force delete -D because we use squash commits, which don't work with -d
-    git branch -vv | grep ': gone]' | awk '{print $1}' | xargs git branch -D
+    git branch -D -- "${to_delete[@]}"
 }
